@@ -4,6 +4,8 @@ Browser-only "time dilation" video effect inspired by the Sandevistan scenes in 
 Upload a clip with one person → the world slows and turns neon green, the person keeps natural colour and leaves a cyan→violet trail of posterised afterimages.
 
 ## Run
+Live (GitHub Pages): https://kubach101.github.io/Sandevistan-Effect/
+
 `python3 tests/serve.py 8123` (a Range-capable static server) then open http://localhost:8123/ — any static host with Range support works. Chrome/Edge recommended (WebCodecs export).
 Everything is self-hosted in `vendor/` and `models/`; nothing is uploaded.
 
