@@ -1,0 +1,4 @@
+fixtures/
+tests/out/
+*.mp4
+!vendor/**/*.mp4

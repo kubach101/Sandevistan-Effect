@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>TEMPO//BREAK — Bend time on any clip</title>
+<meta name="description" content="Upload a clip. Slow the world. Leave a trail. Runs entirely in your browser.">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@700;900&family=Rajdhani:wght@500;600;700&family=Share+Tech+Mono&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<header class="cp-nav"><div class="wrap">
+  <a class="logo" href="#top">TEMPO//BREAK</a>
+  <nav class="links" aria-label="Main"><a href="#lab">Lab</a><a href="#how">How it works</a><a href="#tips">Tips</a></nav>
+  <span class="lang">SYS_STATUS: <b id="sys">ONLINE</b></span>
+</div></header>
+
+<main id="top">
+<section class="hero">
+  <div class="wrap">
+    <span class="kicker" data-scramble>/// MODULE.TIME_DILATION // v1.0</span>
+    <h1 class="cp-glitch" data-text="Slow the world">Slow the world</h1>
+    <p>Drop in a clip of one person. The world freezes into neon green while they keep moving — and leave a trail of themselves behind. Everything runs on your device. Nothing is uploaded.</p>
+    <div class="ctas"><a class="cp-btn" href="#lab">Open the lab</a><a class="cp-btn ghost" href="#how">How it works</a></div>
+    <div class="platforms"><span>[LOCAL_ONLY]</span><span>[NO_UPLOAD]</span><span>[WEBM_EXPORT]</span></div>
+  </div>
+</section>
+
+<section id="lab"><div class="wrap">
+  <span class="kicker">LAB_</span><h2>Time dilation chamber</h2>
+  <div class="lab">
+    <div class="stage-col">
+      <div class="stage" id="stage">
+        <canvas id="view" width="960" height="540" aria-label="Effect preview"></canvas>
+        <label class="drop" id="drop" tabindex="0">
+          <input type="file" id="file" accept="video/*" hidden>
+          <span class="kicker">/// INPUT.REQUIRED</span>
+          <strong>Drop a video here</strong>
+          <span class="muted">or click to browse · one person in frame works best</span>
+        </label>
+        <div class="busy" id="busy" hidden><div class="bar"><i id="bar"></i></div><span id="busyTxt" class="kicker">ANALYSING…</span></div>
+      </div>
+      <video id="src" playsinline muted hidden></video>
+      <div class="transport">
+        <button class="cp-btn sm" id="play" disabled>▶ Play</button>
+        <input type="range" id="seek" min="0" max="1000" value="0" aria-label="Seek" disabled>
+        <span class="mono" id="time">0:00 / 0:00</span>
+      </div>
+      <p class="mono status" id="status" role="status">STANDBY — WAITING FOR INPUT</p>
+    </div>
+
+    <aside class="panel" aria-label="Settings">
+      <h3>/// Parameters</h3>
+      <div class="ctl"><label for="trailLen">Trail length <output id="o_trailLen"></output></label><input type="range" id="trailLen" min="2" max="16" step="1" value="9"></div>
+      <div class="ctl"><label for="spacing">Trail spacing <output id="o_spacing"></output></label><input type="range" id="spacing" min="1" max="8" step="1" value="3"></div>
+      <div class="ctl"><label for="slow">World slowdown <output id="o_slow"></output></label><input type="range" id="slow" min="0" max="100" step="1" value="55"></div>
+      <div class="ctl"><label for="green">Neon grade <output id="o_green"></output></label><input type="range" id="green" min="0" max="100" step="1" value="80"></div>
+      <div class="ctl"><label for="palette">Trail colour</label>
+        <select id="palette"><option value="cyan">Cyan → Blue → Violet</option><option value="magenta">Magenta → Red</option><option value="gold">Gold → Orange</option></select></div>
+      <div class="ctl"><label for="precision">Detection</label>
+        <select id="precision"><option value="accurate">Accurate (slower)</option><option value="fast">Fast</option></select></div>
+      <div class="ctl chk"><input type="checkbox" id="particles" checked><label for="particles">Floating particles</label></div>
+      <div class="btns">
+        <button class="cp-btn" id="analyse" disabled>Analyse clip</button>
+        <button class="cp-btn dark" id="export" disabled>Export WebM</button>
+      </div>
+      <button class="cp-btn ghost sm" id="reset">Reset defaults</button>
+    </aside>
+  </div>
+</div></section>
+
+<section id="how" class="yellow"><div class="wrap split">
+  <div>
+    <span class="kicker">/// PIPELINE.MODULE</span><h2>Two passes. Zero flicker.</h2>
+    <p>Pass one reads every frame, finds the person and tracks the camera. Masks are smoothed across time — past and future — so edges stay locked. Pass two draws the trail from the person's own pixels and grades the world.</p>
+  </div>
+  <div class="big-num" aria-hidden="true">02</div>
+</div></section>
+
+<section id="tips"><div class="wrap">
+  <span class="kicker">FIELD_NOTES_</span><h2>Get the best result</h2>
+  <div class="grid">
+    <div class="card"><div class="body"><div class="meta">[01] SUBJECT</div><h3>One person, full body</h3><p>Clear separation from the background helps. Avoid crowds for now.</p></div></div>
+    <div class="card"><div class="body"><div class="meta">[02] MOTION</div><h3>Move across the frame</h3><p>Trails read best on sideways or forward motion. Fast actions look great.</p></div></div>
+    <div class="card"><div class="body"><div class="meta">[03] LENGTH</div><h3>Short clips</h3><p>5–15 seconds keeps analysis quick. Everything stays in memory.</p></div></div>
+  </div>
+</div></section>
+</main>
+
+<footer><div class="wrap">
+  <p class="legal">TEMPO//BREAK — FAN-MADE EXPERIMENT. NOT AFFILIATED WITH ANY STUDIO OR GAME PUBLISHER. YOUR VIDEO NEVER LEAVES THIS DEVICE. // SYS_STATUS: ONLINE</p>
+</div></footer>
+
+<script type="module" src="js/main.js"></script>
+</body>
+</html>
