@@ -38,9 +38,9 @@
           <strong>Drop a video here</strong>
           <span class="muted">or click to browse · one person in frame works best</span>
         </label>
-        <div class="busy" id="busy" hidden><div class="bar"><i id="bar"></i></div><span id="busyTxt" class="kicker">ANALYSING…</span></div>
+        <div class="busy" id="busy" hidden><div class="bar"><i id="bar"></i></div><span id="busyTxt" class="kicker">ANALYSING…</span><button class="cp-btn ghost sm" id="cancel">Cancel</button></div>
       </div>
-      <video id="src" playsinline muted hidden></video>
+      <video id="src" playsinline muted hidden></video><video id="bgv" playsinline muted hidden></video>
       <div class="transport">
         <button class="cp-btn sm" id="play" disabled>▶ Play</button>
         <input type="range" id="seek" min="0" max="1000" value="0" aria-label="Seek" disabled>
