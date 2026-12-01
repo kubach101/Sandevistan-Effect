@@ -32,5 +32,9 @@ export function estimateShift(prevPyr, curPyr, boxes, gridW) {
       if (sx[0] < 1e9 && sx[2] < 1e9) dx += f(...sx); if (sy[0] < 1e9 && sy[2] < 1e9) dy += f(...sy);
     }
   }
+  // significance gate: a textureless scene (or noise) must not invent camera motion
+  const P0 = prevPyr[0], C0 = curPyr[0], ex0 = exclMask(boxes, P0.w, P0.h, P0.w / gridW);
+  const s0 = sad(P0, C0, 0, 0, ex0, 1), s1 = sad(P0, C0, Math.round(dx), Math.round(dy), ex0, 1);
+  if (!(s0 - s1 > 0.5 && s1 < s0 * 0.85)) return [0, 0];
   return [dx, dy];
 }
