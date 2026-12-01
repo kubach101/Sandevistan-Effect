@@ -1,0 +1,25 @@
+<!doctype html><meta charset=utf-8><title>bakeoff</title><body>
+<video id=v muted playsinline></video><canvas id=c></canvas>
+<script type=module>
+import { createSegmenter } from '../js/segment.js';
+window.runBake = async (url, kind, times, delegate='CPU') => {
+  const v = document.getElementById('v'); v.src = url; await new Promise(r => v.onloadeddata = r);
+  const W = 480, H = Math.round(480 * v.videoHeight / v.videoWidth / 2) * 2;
+  const c = document.getElementById('c'); c.width = W; c.height = H; const x = c.getContext('2d');
+  const seg = await createSegmenter(kind, { delegate }); const res = [];
+  let ts = 0;
+  for (const t of times) {
+    v.currentTime = t; await new Promise(r => v.onseeked = r); x.drawImage(v, 0, 0, W, H);
+    const t0 = performance.now(); const m = seg.segment(c, (ts += 40)); const dt = performance.now() - t0;
+    // overlay
+    const out = document.createElement('canvas'); out.width = W; out.height = H; const o = out.getContext('2d'); o.drawImage(c, 0, 0);
+    let cover = 0;
+    if (m) { const id = o.getImageData(0, 0, W, H); const mc = document.createElement('canvas'); mc.width = m.w; mc.height = m.h; const mx = mc.getContext('2d');
+      const mi = mx.createImageData(m.w, m.h); for (let i = 0; i < m.data.length; i++) { const a = m.data[i]; cover += a > .5; mi.data[i*4] = 255; mi.data[i*4+1] = 0; mi.data[i*4+2] = 80; mi.data[i*4+3] = a * 170; } mx.putImageData(mi, 0, 0);
+      o.drawImage(mc, 0, 0, W, H); }
+    res.push({ t, ms: Math.round(dt), found: !!m, cover: m ? +(cover / m.data.length).toFixed(3) : 0, img: out.toDataURL('image/jpeg', .8) });
+  }
+  seg.close(); return res;
+};
+window.ready = true;
+</script>

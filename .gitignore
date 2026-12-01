@@ -2,3 +2,5 @@ fixtures/
 tests/out/
 *.mp4
 !vendor/**/*.mp4
+models/pose_*
+models/deeplab_v3.tflite
