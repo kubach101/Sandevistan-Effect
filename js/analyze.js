@@ -2,12 +2,13 @@
 import { createSegmenter } from './segment.js';
 import { seek, probeFps } from './video.js';
 import { toGray, pyramid, estimateShift } from './camera.js';
+import { guidedRefine } from './guided.js';
 import { components, pickSubject, padBox, dilateComp, boxArea, iou } from './subject.js';
 
 const GRID = 640, ROI = 512;
 const scaleBox = (b, k) => b.map((v) => v * k);
 
-export async function analyse(video, { stride = 1, kind = 'selfie', delegate = 'GPU', onProgress = () => {}, onFrame = null, signal } = {}) {
+export async function analyse(video, { tight = true, stride = 1, kind = 'selfie', delegate = 'GPU', onProgress = () => {}, onFrame = null, signal } = {}) {
   const vw = video.videoWidth, vh = video.videoHeight, k = GRID / Math.max(vw, vh);
   const gw = Math.round(vw * k), gh = Math.round(vh * k);
   const fps = Math.min(30, await probeFps(video));
@@ -52,11 +53,11 @@ export async function analyse(video, { stride = 1, kind = 'selfie', delegate = '
     return { mask: out, box: [x0, y0, x1 + 1, y1 + 1], area };
   }
 
-  function fullScan() {
+  function fullScan(prevBox) {
     fx.drawImage(video, 0, 0, gw, gh);
     const m = seg.segment(full, (ts += 33)); if (!m) return null;
     const { comps } = components(m.data, m.w, m.h, 0.5);
-    const c = pickSubject(comps, m.w, m.h, null); return c && c.box;
+    const c = pickSubject(comps, m.w, m.h, prevBox || null); return c && c.box;
   }
   // Tiles upscale tiny subjects so the 256px model can see them. Coarse (3x2) first, then fine (6x4).
   function tileScan() {
@@ -77,7 +78,7 @@ export async function analyse(video, { stride = 1, kind = 'selfie', delegate = '
   }
 
   const CW = 320, CH = Math.round((gh / gw) * 320 / 2) * 2, camC = new OffscreenCanvas(CW, CH), cx = camC.getContext('2d', { willReadFrequently: true });
-  const cam = new Array(n).fill(null); let prevPyr = null, prevCamIdx = -1, prevBoxForCam = null;
+  const cam = new Array(n).fill(null); let prevPyr = null, prevBoxForCam = null, refCam = [0, 0], refBox = null, refIdx = 0;
   const masks = new Array(n).fill(null), boxes = new Array(n).fill(null);
   let prev = null, vel = [0, 0], lost = 0, rescan = 0, t0 = performance.now();
   for (let i = 0; i < n; i += stride) {
@@ -86,11 +87,19 @@ export async function analyse(video, { stride = 1, kind = 'selfie', delegate = '
     let res = null;
     if (prev) {
       const pred = [prev[0] + vel[0], prev[1] + vel[1], prev[2] + vel[0], prev[3] + vel[1]];
-      res = refine(padBox(pred, 0.4, 0.3, gw, gh), pred);
+      res = refine(padBox(pred, 0.4, 0.3, gw, gh), pred) || refine(padBox(pred, 1.0, 0.7, gw, gh), pred); // fast motion: widen the search
     }
     if (!res) {
-      let b = fullScan() || (rescan % 10 === 0 ? tileScan() : null); rescan++;
+      let b = fullScan(prev) || (rescan % 3 === 0 ? tileScan() : null); rescan++;
       if (b) res = refine(padBox(b, 0.25, 0.2, gw, gh), null);
+    }
+    if (res && tight) { // second, tighter ROI pass: the person fills the model input → finer silhouette
+      const r2 = refine(padBox(res.box, 0.1, 0.08, gw, gh), res.box);
+      if (r2 && r2.area > res.area * 0.7 && r2.area < res.area * 1.5) res = r2;
+    }
+    if (res) { // snap edges to the real image (guided filter on the grid-res frame)
+      fx.drawImage(video, 0, 0, gw, gh); const g = toGray(fx.getImageData(0, 0, gw, gh), gw, gh);
+      res.mask = guidedRefine(res.mask, g, gw, gh, padBox(res.box, 0.06, 0.05, gw, gh), 3, 0.002);
     }
     if (res) {
       if (prev) { const cx = (res.box[0] + res.box[2] - prev[0] - prev[2]) / 2 / stride, cy = (res.box[1] + res.box[3] - prev[1] - prev[3]) / 2 / stride; vel = [vel[0] * 0.5 + cx * stride * 0.5, vel[1] * 0.5 + cy * stride * 0.5]; }
@@ -98,9 +107,15 @@ export async function analyse(video, { stride = 1, kind = 'selfie', delegate = '
     } else if (++lost > 6) { prev = null; vel = [0, 0]; }
     // camera motion (subject excluded). cam[] is cumulative content shift in CW-pixel units.
     cx.drawImage(video, 0, 0, CW, CH); const pyr = pyramid(toGray(cx.getImageData(0, 0, CW, CH), CW, CH), CW, CH, 3);
-    if (!prevPyr) cam[i] = [0, 0];
-    else { const d = estimateShift(prevPyr, pyr, [prevBoxForCam && scaleBox(prevBoxForCam, CW / gw), res && scaleBox(res.box, CW / gw)].filter(Boolean), CW); cam[i] = [cam[prevCamIdx][0] + d[0], cam[prevCamIdx][1] + d[1]]; }
-    prevPyr = pyr; prevCamIdx = i; prevBoxForCam = res ? res.box : prevBoxForCam;
+    // estimate against a reference frame (not the previous one): small real pans accumulate evidence, noise on a static camera stays at exactly 0
+    const curBox = res ? res.box : prevBoxForCam;
+    if (!prevPyr) { cam[i] = [0, 0]; prevPyr = pyr; refCam = [0, 0]; refBox = curBox; refIdx = i; }
+    else {
+      const d = estimateShift(prevPyr, pyr, [refBox && scaleBox(refBox, CW / gw), curBox && scaleBox(curBox, CW / gw)].filter(Boolean), CW);
+      cam[i] = [refCam[0] + d[0], refCam[1] + d[1]];
+      if (Math.hypot(d[0], d[1]) >= 2 || i - refIdx >= 15) { prevPyr = pyr; refCam = cam[i]; refBox = curBox; refIdx = i; }
+    }
+    prevBoxForCam = curBox;
     if (i % 3 === 0) { onProgress((i + 1) / n, (performance.now() - t0) / 1000); await new Promise((r) => setTimeout(r)); }
   }
   seg.close();
@@ -120,7 +135,7 @@ export function finalise(a, { smooth = 0.5 } = {}) {
   for (let i = 0; i < n; i++) {
     if (masks[i]) { out[i] = masks[i]; continue; }
     let lo = -1, hi = -1; for (const j of known) { if (j < i) lo = j; else { hi = j; break; } }
-    if (lo >= 0 && hi >= 0 && hi - lo <= Math.max(a.stride * 2, 8)) {
+    if (lo >= 0 && hi >= 0 && hi - lo <= Math.max(a.stride * 2, 20)) {
       const w = (i - lo) / (hi - lo), m = new Uint8Array(N), A = masks[lo], B = masks[hi];
       for (let p = 0; p < N; p++) m[p] = A[p] * (1 - w) + B[p] * w; out[i] = m;
       boxes[i] = boxes[lo].map((v, q) => v * (1 - w) + boxes[hi][q] * w);

@@ -10,7 +10,7 @@ const els = { file: $('file'), drop: $('drop'), src: $('src'), bgv: $('bgv'), vi
 const ctx = els.view.getContext('2d');
 const MAX_SIDE = 960;
 
-export const DEFAULTS = { trailLen: 9, spacing: 3, slow: 55, green: 80, palette: 'cyan', precision: 'accurate', particles: true };
+export const DEFAULTS = { trailLen: 9, spacing: 35, slow: 55, green: 80, palette: 'cyan', precision: 'accurate', particles: true };
 export const settings = { ...DEFAULTS };
 let A = null, R = null, curI = 0, playing = false, busy = false, abort = null, fileName = 'clip';
 
@@ -24,7 +24,7 @@ function bindSettings() {
     const el = $(k), out = $('o_' + k);
     const read = () => {
       settings[k] = el.type === 'checkbox' ? el.checked : el.type === 'range' ? +el.value : el.value;
-      if (out) out.textContent = k === 'spacing' ? settings[k] + ' f' : k === 'trailLen' ? settings[k] : settings[k] + '%';
+      if (out) out.textContent = k === 'trailLen' ? settings[k] : settings[k] + '%';
       if (A && !playing && !busy && k !== 'precision') schedule(k === 'trailLen' || k === 'spacing');
     };
     el.addEventListener('input', read); read();
@@ -35,7 +35,7 @@ let timer = 0;
 function schedule(needPrime) { clearTimeout(timer); timer = setTimeout(() => showFrame(curI, needPrime), 120); }
 
 // ---------- rendering ----------
-const bgIndex = (i) => bgIdx(i, settings.slow);
+const bgIndex = (i) => bgIdx(i, settings.slow, A);
 let lastBg = -2, rendering = Promise.resolve();
 function showFrame(i, prime = false) {
   rendering = rendering.catch(() => {}).then(async () => {
@@ -78,7 +78,7 @@ function loadFile(f) {
 async function runAnalysis() {
   playing = false; abort = new AbortController(); setBusy(true, 'ANALYSING — FINDING THE SUBJECT…'); els.bar.style.width = '0%';
   try {
-    A = await analyse(els.src, { stride: settings.precision === 'fast' ? 2 : 1, delegate: new URLSearchParams(location.search).has('cpu') ? 'CPU' : 'GPU', signal: abort.signal,
+    A = await analyse(els.src, { tight: settings.precision !== 'fast', stride: settings.precision === 'fast' ? 2 : 1, delegate: new URLSearchParams(location.search).has('cpu') ? 'CPU' : 'GPU', signal: abort.signal,
       onProgress: (p, s) => { els.bar.style.width = (p * 100).toFixed(0) + '%'; els.busyTxt.textContent = `ANALYSING ${(p * 100) | 0}% · ETA ${fmt(s / Math.max(p, 0.02) * (1 - p))}`; } });
     if (A.found < 0.2) { setStatus(`WARNING — SUBJECT FOUND IN ONLY ${(A.found * 100) | 0}% OF FRAMES. TRY A CLIP WHERE THE PERSON IS LARGER IN FRAME.`); }
     else setStatus(`READY — SUBJECT TRACKED IN ${(A.found * 100) | 0}% OF FRAMES · ${A.n} FRAMES @ ${A.fps} FPS`);
