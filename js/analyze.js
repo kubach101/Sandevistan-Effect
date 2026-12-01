@@ -1,9 +1,11 @@
 // Pass 1: step through every frame, find + track ONE person, store soft masks on a fixed grid.
 import { createSegmenter } from './segment.js';
 import { seek, probeFps } from './video.js';
+import { toGray, pyramid, estimateShift } from './camera.js';
 import { components, pickSubject, padBox, dilateComp, boxArea, iou } from './subject.js';
 
 const GRID = 640, ROI = 512;
+const scaleBox = (b, k) => b.map((v) => v * k);
 
 export async function analyse(video, { stride = 1, kind = 'selfie', delegate = 'GPU', onProgress = () => {}, onFrame = null, signal } = {}) {
   const vw = video.videoWidth, vh = video.videoHeight, k = GRID / Math.max(vw, vh);
@@ -74,12 +76,13 @@ export async function analyse(video, { stride = 1, kind = 'selfie', delegate = '
     return null;
   }
 
+  const CW = 320, CH = Math.round((gh / gw) * 320 / 2) * 2, camC = new OffscreenCanvas(CW, CH), cx = camC.getContext('2d', { willReadFrequently: true });
+  const cam = new Array(n).fill(null); let prevPyr = null, prevCamIdx = -1, prevBoxForCam = null;
   const masks = new Array(n).fill(null), boxes = new Array(n).fill(null);
   let prev = null, vel = [0, 0], lost = 0, rescan = 0, t0 = performance.now();
   for (let i = 0; i < n; i += stride) {
     if (signal?.aborted) throw new DOMException('aborted', 'AbortError');
     await seek(video, (i + 0.5) / fps);
-    if (onFrame) { fx.drawImage(video, 0, 0, gw, gh); onFrame(i, fx, gw, gh); }
     let res = null;
     if (prev) {
       const pred = [prev[0] + vel[0], prev[1] + vel[1], prev[2] + vel[0], prev[3] + vel[1]];
@@ -93,15 +96,23 @@ export async function analyse(video, { stride = 1, kind = 'selfie', delegate = '
       if (prev) { const cx = (res.box[0] + res.box[2] - prev[0] - prev[2]) / 2 / stride, cy = (res.box[1] + res.box[3] - prev[1] - prev[3]) / 2 / stride; vel = [vel[0] * 0.5 + cx * stride * 0.5, vel[1] * 0.5 + cy * stride * 0.5]; }
       prev = res.box; lost = 0; rescan = 0; masks[i] = res.mask; boxes[i] = res.box;
     } else if (++lost > 6) { prev = null; vel = [0, 0]; }
+    // camera motion (subject excluded). cam[] is cumulative content shift in CW-pixel units.
+    cx.drawImage(video, 0, 0, CW, CH); const pyr = pyramid(toGray(cx.getImageData(0, 0, CW, CH), CW, CH), CW, CH, 3);
+    if (!prevPyr) cam[i] = [0, 0];
+    else { const d = estimateShift(prevPyr, pyr, [prevBoxForCam && scaleBox(prevBoxForCam, CW / gw), res && scaleBox(res.box, CW / gw)].filter(Boolean), CW); cam[i] = [cam[prevCamIdx][0] + d[0], cam[prevCamIdx][1] + d[1]]; }
+    prevPyr = pyr; prevCamIdx = i; prevBoxForCam = res ? res.box : prevBoxForCam;
     if (i % 3 === 0) { onProgress((i + 1) / n, (performance.now() - t0) / 1000); await new Promise((r) => setTimeout(r)); }
   }
   seg.close();
-  return finalise({ fps, n, gw, gh, vw, vh, masks, boxes, stride });
+  return finalise({ fps, n, gw, gh, vw, vh, masks, boxes, stride, cam, camScale: gw / CW });
 }
 
 // Interpolate stride gaps + fill lost frames, then flicker-suppress over time (both directions).
 export function finalise(a, { smooth = 0.5 } = {}) {
   const { n, masks, boxes, gw, gh } = a, N = gw * gh;
+  { const c = a.cam, ck = []; for (let i = 0; i < n; i++) if (c[i]) ck.push(i);
+    for (let i = 0; i < n; i++) if (!c[i] && ck.length) { let lo = -1, hi = -1; for (const j of ck) { if (j < i) lo = j; else { hi = j; break; } }
+      if (lo < 0) c[i] = c[hi]; else if (hi < 0) c[i] = c[lo]; else { const w = (i - lo) / (hi - lo); c[i] = [c[lo][0] * (1 - w) + c[hi][0] * w, c[lo][1] * (1 - w) + c[hi][1] * w]; } } }
   const known = []; for (let i = 0; i < n; i++) if (masks[i]) known.push(i);
   a.found = known.length / n;
   if (!known.length) { a.masks = masks; return a; }
