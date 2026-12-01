@@ -5,16 +5,16 @@ import { Renderer, bgIndex } from '../js/render.js';
 import { seek } from '../js/video.js';
 window.run = async (url, stride, S, frames) => {
   const v = document.getElementById('v'), b = document.getElementById('b'); const lv = new Promise(r => v.onloadeddata = r), lb = new Promise(r => b.onloadeddata = r); v.src = b.src = url; await Promise.all([lv, lb]);
-  const a = await analyse(v, { stride, delegate: 'CPU' });
+  const a = await analyse(v, { stride, delegate: 'CPU', tight: !S.fast });
   const o = document.getElementById('o'); const k = Math.min(1, 854 / Math.max(v.videoWidth, v.videoHeight)); o.width = Math.round(v.videoWidth * k / 2) * 2; o.height = Math.round(v.videoHeight * k / 2) * 2;
   const R = new Renderer(o, a); const imgs = []; const cams = a.cam.filter((_, i) => i % 20 === 0).map(c => c && c.map(x => +x.toFixed(1)));
   const want = new Set(frames.map(f => Math.floor(f * a.n)));
-  const need = new Set(); for (const w of want) for (let q = w - 32; q <= w; q++) need.add(q);
+  const need = new Set(want);
   const t0 = performance.now(); let cnt = 0;
   for (let i = 0; i < a.n; i++) {
     if (!need.has(i)) continue; cnt++;
-    await seek(v, (i + .5) / a.fps); const bi = bgIndex(i, S.slow); await seek(b, (bi + .5) / a.fps);
-    R.draw(i, v, b, bi, S); if (want.has(i)) imgs.push(o.toDataURL('image/jpeg', .88));
+    await seek(v, (i + .5) / a.fps); const bi = bgIndex(i, S.slow, a); await seek(b, (bi + .5) / a.fps);
+    await R.prime(i, v, S, seek); await seek(v, (i + .5) / a.fps); R.draw(i, v, b, bi, S); if (want.has(i)) imgs.push(o.toDataURL('image/jpeg', .88));
   }
   return { imgs, cams, found: a.found, n: a.n, perFrame: (performance.now() - t0) / cnt };
 };

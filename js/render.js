@@ -4,7 +4,14 @@ const PALETTES = {
   magenta: ['#ff6ae6', '#ff2fa8', '#ff1f5a', '#c00a3c', '#7a0030'],
   gold: ['#fff27a', '#ffc933', '#ff9a1f', '#e0620a', '#a03a00'],
 };
-export const bgIndex = (i, slow) => Math.max(0, Math.min(i, Math.floor(i * (1 - Math.min(slow, 95) / 100))));
+// Which earlier frame the slowed world is taken from. If the camera has moved too far since then, step forward until the
+// lagged frame still overlaps the current one (otherwise visible seams) — so fast pans slow the world less.
+export function bgIndex(i, slow, A) {
+  let b = Math.max(0, Math.min(i, Math.floor(i * (1 - Math.min(slow, 95) / 100))));
+  if (A && A.cam[i]) { const lim = 0.05 * A.gw, ci = A.cam[i];
+    while (b < i && Math.hypot(ci[0] - (A.cam[b] || ci)[0], ci[1] - (A.cam[b] || ci)[1]) * A.camScale > lim) b += Math.max(1, ((i - b) / 4) | 0); }
+  return Math.min(b, i);
+}
 const mix = (a, b, t) => a + (b - a) * t;
 function hex(c) { return [parseInt(c.slice(1, 3), 16), parseInt(c.slice(3, 5), 16), parseInt(c.slice(5, 7), 16)]; }
 function palAt(name, t) { const P = PALETTES[name], x = Math.min(0.9999, Math.max(0, t)) * (P.length - 1), i = x | 0, f = x - i, a = hex(P[i]), b = hex(P[i + 1]); return `rgb(${mix(a[0], b[0], f) | 0},${mix(a[1], b[1], f) | 0},${mix(a[2], b[2], f) | 0})`; }
@@ -47,11 +54,26 @@ export class Renderer {
   }
 
   // Rebuild trail history after a seek: cut out the frames the trail will need (needs a seek function).
+  // Which past frames get a ghost: walk back along the path and drop one wherever the subject has moved ≥ `gap` since the last ghost
+  // (distance-based, so copies are left behind along the path instead of piling up). Uses precomputed boxes + camera, no pixels.
+  ghostPicks(i, S) {
+    const A = this.A, b = A.boxes[i]; if (!b) return [];
+    const cI = A.cam[i] || [0, 0], cx = (b[0] + b[2]) / 2, cy = (b[1] + b[3]) / 2;
+    const gap = (S.spacing / 100) * Math.max((b[2] - b[0]) * 0.6, (b[3] - b[1]) * 0.35), picks = []; let lx = cx, ly = cy;
+    for (let k = i - 1; k >= Math.max(0, i - 150) && picks.length < S.trailLen; k--) {
+      const bk = A.boxes[k]; if (!bk) continue;
+      const cK = A.cam[k] || [0, 0], ox = (cI[0] - cK[0]) * A.camScale, oy = (cI[1] - cK[1]) * A.camScale;
+      const px = (bk[0] + bk[2]) / 2 + ox, py = (bk[1] + bk[3]) / 2 + oy;
+      if (Math.hypot(px - lx, py - ly) >= gap) { picks.push({ k, dx: ox * this.sc, dy: oy * this.sc }); lx = px; ly = py; }
+    }
+    return picks;
+  }
+  // Rebuild trail history after a seek: cut out just the frames the trail needs.
   async prime(i, video, S, seekFn) {
-    for (let m = S.trailLen; m >= 1; m--) {
-      const k = i - m * S.spacing; if (k < 0 || this.ring.has(k)) continue;
+    for (const { k } of this.ghostPicks(i, S).reverse()) {
+      if (this.ring.has(k)) continue;
       await seekFn(video, (k + 0.5) / this.A.fps); this.cx.drawImage(video, 0, 0, this.W, this.H);
-      const e = this.makeCutout(k); if (e) this.ring.set(k, e);
+      const e = this.makeCutout(k); if (e) { e.c = null; this.ring.set(k, e); }
     }
   }
 
@@ -76,20 +98,18 @@ export class Renderer {
     // 2. grade (gradient map) blended by intensity
     if (green > 0) {
       const id = this.bx.getImageData(0, 0, W, H), d = id.data;
-      for (let p = 0; p < d.length; p += 4) { const l = (d[p] * 77 + d[p + 1] * 150 + d[p + 2] * 29) >> 8, o = l * 3;
+      for (let p = 0; p < d.length; p += 4) { const l = (255 * Math.pow(((d[p] * 77 + d[p + 1] * 150 + d[p + 2] * 29) >> 8) / 255, 1.5)) | 0, o = l * 3;
         d[p] = d[p] + (GRADE[o] - d[p]) * green; d[p + 1] = d[p + 1] + (GRADE[o + 1] - d[p + 1]) * green; d[p + 2] = d[p + 2] + (GRADE[o + 2] - d[p + 2]) * green; }
       this.bx.putImageData(id, 0, 0);
     }
     ctx.globalCompositeOperation = 'source-over'; ctx.drawImage(this.bg, 0, 0);
-    // 3. trail: ghosts of past silhouettes, oldest first, anchored to the world via camera motion
-    const live = this.makeCutout(i); if (live) this.ring.set(i, live);
-    const L = S.trailLen, sp = S.spacing, camI = A.cam[i] || [0, 0], ck = A.camScale * this.sc;
-    for (let m = L; m >= 1; m--) {
-      const k = i - m * sp; let e = this.ring.get(k) || this.ring.get(k - 1) || this.ring.get(k + 1); if (!e) continue;
-      const kk = this.ring.has(k) ? k : this.ring.has(k - 1) ? k - 1 : k + 1, camK = A.cam[kk] || [0, 0];
-      const dx = (camI[0] - camK[0]) * ck, dy = (camI[1] - camK[1]) * ck, t = (m - 1) / Math.max(1, L - 1);
-      const gt = this.tintGhost(e, palAt(S.palette, t));
-      ctx.globalAlpha = 0.92 * Math.pow(1 - (m - 1) / (L + 1), 1.3);
+    // 3. trail: ghosts of past silhouettes (oldest first), anchored to the world via camera motion
+    const live = this.makeCutout(i);
+    const picks = this.ghostPicks(i, S), L = Math.max(1, S.trailLen);
+    for (let q = picks.length - 1; q >= 0; q--) {
+      const { k, dx, dy } = picks[q], e = this.ring.get(k); if (!e) continue;
+      const gt = this.tintGhost(e, palAt(S.palette, q / Math.max(1, L - 1)));
+      ctx.globalAlpha = Math.min(1, 1.0 * Math.pow(1 - q / (L + 3), 0.9));
       ctx.drawImage(gt, e.x + dx, e.y + dy);
     }
     ctx.globalAlpha = 1;
@@ -97,8 +117,8 @@ export class Renderer {
     if (live) { ctx.save(); ctx.filter = 'brightness(1.35) saturate(1.15) contrast(1.08)'; ctx.shadowColor = 'rgba(80,255,230,.55)'; ctx.shadowBlur = Math.max(4, W / 160); ctx.drawImage(live.c, live.x, live.y); ctx.restore(); }
     // 5. particles
     if (S.particles) this.particles(i, green);
-    // evict old
-    for (const k of this.ring.keys()) if (k < i - (L + 2) * sp - 2 || k > i + 4) this.ring.delete(k);
+    if (live) { live.c = null; this.ring.set(i, live); }
+    for (const k of this.ring.keys()) if (k < i - 150 || k > i + 4) this.ring.delete(k);
   }
   tintGhost(e, color) {
     if (!e.t) { e.t = cv(e.w, e.h); e.tx = e.t.getContext('2d'); }

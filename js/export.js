@@ -23,7 +23,7 @@ export async function exportWebm({ A, video, bgVideo, renderer, settings, onProg
     if (signal?.aborted) { enc.close(); throw new DOMException('aborted', 'AbortError'); }
     if (err) throw err;
     await seek(video, (i + 0.5) / A.fps);
-    const bi = bgIndex(i, settings.slow); if (bi !== lastBg) { await seek(bgVideo, (bi + 0.5) / A.fps); lastBg = bi; }
+    const bi = bgIndex(i, settings.slow, A); if (bi !== lastBg) { await seek(bgVideo, (bi + 0.5) / A.fps); lastBg = bi; }
     renderer.draw(i, video, bgVideo, bi, settings, i / A.fps);
     const f = new VideoFrame(renderer.out, { timestamp: Math.round((i * 1e6) / fps), duration: Math.round(1e6 / fps) });
     enc.encode(f, { keyFrame: i % 60 === 0 }); f.close();

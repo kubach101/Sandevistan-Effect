@@ -6,7 +6,7 @@ window.runAnalyse = async (url, stride) => {
   const t0 = performance.now(); const a = await analyse(v, { stride, delegate: 'CPU', onProgress: (p,s)=>console.log('prog', p.toFixed(2), s.toFixed(1)) });
   // overlay samples
   const c = document.createElement('canvas'); c.width = a.gw; c.height = a.gh; const x = c.getContext('2d'); const imgs = [];
-  const idx = [0.1, 0.3, 0.5, 0.7, 0.9].map(f => Math.min(a.n - 1, Math.floor(f * a.n)));
+  const idx = [0.15, 0.3, 0.45, 0.6, 0.75].map(f => Math.min(a.n - 1, Math.floor(f * a.n)));
   for (const i of idx) { const { seek } = await import('../js/video.js'); await seek(v, (i + .5) / a.fps); x.drawImage(v, 0, 0, a.gw, a.gh);
     const m = a.masks[i]; if (m) { const id = x.getImageData(0, 0, a.gw, a.gh); for (let p = 0; p < m.length; p++) { const al = m[p] / 255 * .65; id.data[p*4] = id.data[p*4]*(1-al) + 255*al; id.data[p*4+1] *= (1-al); id.data[p*4+2] = id.data[p*4+2]*(1-al) + 80*al; } x.putImageData(id, 0, 0); }
     imgs.push(c.toDataURL('image/jpeg', .8)); }

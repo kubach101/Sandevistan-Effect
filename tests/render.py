@@ -1,7 +1,7 @@
 import sys, base64, os, json
 from playwright.sync_api import sync_playwright
 clip = sys.argv[1]; stride = int(sys.argv[2]); tag = sys.argv[3]; extra = json.loads(sys.argv[4]) if len(sys.argv) > 4 else {}
-S = dict(trailLen=9, spacing=3, slow=55, green=80, palette='cyan', particles=True); S.update(extra)
+S = dict(trailLen=9, spacing=35, slow=55, green=80, palette='cyan', particles=True); S.update(extra)
 os.makedirs('tests/out/r', exist_ok=True)
 with sync_playwright() as p:
     b = p.chromium.launch(); pg = b.new_page(); pg.set_default_timeout(900000)
