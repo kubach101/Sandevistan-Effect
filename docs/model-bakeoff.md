@@ -17,3 +17,14 @@ No single model is enough. Pipeline = **subject tracking + ROI refinement**:
 3. If nothing found full-frame (tiny subject) → tiled scan, then continue ROI-only tracking.
 4. Pose (when it fires) is an optional hint used to seed subject choice; it is not required.
 Both-direction temporal smoothing happens after pass 1 over stored masks.
+
+## Results of the full pipeline (after fixing the test server — see note)
+**Note:** the first bake-off numbers above were produced with a static server without HTTP Range support, so `<video>` could not seek and every
+sample was the same frame. Pipeline results below were re-run with `tests/serve.py` (Range-capable). Blob URLs from file uploads are always seekable.
+
+| Clip | Scenario | Result |
+|---|---|---|
+| poi | single person, indoor, dark, handheld-ish | clean silhouette incl. arms; found 99% of frames |
+| walk | handheld, walking toward camera, group of 4 | tracks the touching group as one subject (multi-person = out of scope) |
+| flip | static camera, several people, fast jump | tracks the most central/largest person, not necessarily the jumper (out of scope) |
+| jog | tiny subject (~5% of frame height), several different runners, pan | mostly lost (4% found). Known limit: subject should fill ≳15% of frame height |
